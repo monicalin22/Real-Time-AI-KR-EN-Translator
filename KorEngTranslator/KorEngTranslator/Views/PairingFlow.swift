@@ -971,7 +971,7 @@ struct PairingScreen: View {
                     Circle()
                         .fill(pairingManager.isConnected ? Color.green : Color.red)
                         .frame(width: 8, height: 8)
-                    Text(pairingManager.isConnected ? "Connected to server" : "Connecting... (8s timeout)")
+                    Text(pairingManager.isConnected ? "Connected to server" : "Connecting...")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                     Spacer()
@@ -979,6 +979,7 @@ struct PairingScreen: View {
             }
         }
         .padding(16)
+        .debugMenuScrollable()  // past DebugCorner.menuMaxHeight the controls scroll inside the card
         .glassEffect(.regular, in: .rect(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -1659,29 +1660,26 @@ struct ManualPairingScreen: View {
             // DEBUG: Collapsible controls
             #if DEBUG
             if !showPartnerJoinView {
-                VStack {
-                    Spacer()
-                    if debugCollapsed {
-                        // Collapsed state - just a small toggle button
-                        HStack {
-                            Spacer()
-                            Button(action: { debugCollapsed = false }) {
-                                Image(systemName: "ladybug.fill")
-                                    .font(.system(size: 16))
-                                    .foregroundColor(.white)
-                                    .frame(width: 36, height: 36)
-                                    .background(
-                                        Circle()
-                                            .fill(Color.orange.opacity(0.8))
-                                    )
-                            }
-                            .padding(.trailing, 20)
-                        }
-                    } else {
+                if debugCollapsed {
+                    // Collapsed state - just a small toggle button, in the screen's bottom-right corner
+                    Button(action: { debugCollapsed = false }) {
+                        Image(systemName: "ladybug.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(.white)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                Circle()
+                                    .fill(Color.orange.opacity(0.8))
+                            )
+                    }
+                    .debugCornerPinned()
+                } else {
+                    VStack {
+                        Spacer()
                         debugControlsPanel
                             .padding(.horizontal, 20)
+                        Spacer().frame(height: 40)
                     }
-                    Spacer().frame(height: 40)
                 }
             }
 
@@ -2044,7 +2042,7 @@ struct ManualPairingScreen: View {
                     Text(sharedCodeManager.generatedRoomCode)
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundColor(.orange)
-                    Text("(\(sharedCodeManager.generatorLanguage.uppercased()))")
+                    Text(sharedCodeManager.generatorLanguage.uppercased())
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(.secondary)
                     Spacer()
@@ -2077,6 +2075,7 @@ struct ManualPairingScreen: View {
             .buttonStyle(PlainButtonStyle())
         }
         .padding(16)
+        .debugMenuScrollable()  // past DebugCorner.menuMaxHeight the controls scroll inside the card
         .glassEffect(.regular, in: .rect(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -2917,10 +2916,17 @@ struct LiveTranslationScreen: View {
     // MARK: - Debug Mode State
     @State private var showDebugMenu: Bool = false
     @State private var selectedBubbleStyle: BubbleStyle = .launchDefault  // -orbStyle
-    @State private var simulatedAudioLevel: CGFloat = 0.0
+    @State private var simulatedAudioLevel: CGFloat = 0.55  // the level a forced ORB STATE shows
     @State private var isSimulatingSpeaking: Bool = false
     @State private var useSiriGlass: Bool = false          // New Siri-style glass look (debug toggle)
     @State private var debugOrbState: OrbState? = nil     // nil = Auto (follow real mic/playback state)
+
+    // MARK: - Explorations (explorations branch)
+    /// The orb and conversation layout on screen (the debug panel's ORB and CONVERSATION dropdowns)
+    @State private var orbExploration: OrbExploration = .launchDefault
+    @State private var conversationExploration: ConversationExploration = .launchDefault
+    /// The reel's conversation, voiced ("Play demo conversation" at the top of the debug panel)
+    @StateObject private var voicedDemo = VoicedDemo()
     #else
     // The orb: the Combination style
     private let selectedBubbleStyle: BubbleStyle = .combination
@@ -3008,6 +3014,7 @@ struct LiveTranslationScreen: View {
     private var effectiveOrbState: OrbState {
         #if DEBUG
         if let override = debugOrbState { return override }
+        if voicedDemo.isPlaying { return voicedDemo.orbState }  // the voiced demo conversation
         #endif
         if audioPlayback.isOutputActive { return .responding }   // translated speech is playing
         if effectiveIsSpeaking && isMicRunning { return .listening }
@@ -3018,6 +3025,7 @@ struct LiveTranslationScreen: View {
     private var voiceActivity: VoiceActivity {
         #if DEBUG
         if let demoVoice { return demoVoice }  // the reel's screen recording
+        if voicedDemo.isPlaying { return voicedDemo.voice }  // the voiced demo conversation
         #endif
         return VoiceActivity.resolve(
             micLevel: effectiveAudioLevel,
@@ -3033,7 +3041,7 @@ struct LiveTranslationScreen: View {
     /// debug demo chat plays
     private var micSessionBinding: Binding<Bool> {
         #if DEBUG
-        if isDemoPlaying { return .constant(true) }
+        if isDemoPlaying || voicedDemo.isPlaying { return .constant(true) }
         #endif
         return $isSessionActive
     }
@@ -3042,6 +3050,7 @@ struct LiveTranslationScreen: View {
     private var effectiveOrbLevel: CGFloat {
         #if DEBUG
         if debugOrbState != nil { return simulatedAudioLevel }
+        if voicedDemo.isPlaying { return voicedDemo.level }  // the voiced demo's clip level
         #endif
         return effectiveAudioLevel
     }
@@ -3055,11 +3064,21 @@ struct LiveTranslationScreen: View {
 
             // Who's talking: my voice lights the bottom, the partner's lights the bottom edges (VoiceGlow)
             LiveVoiceGlow(activity: voiceActivity)
+                #if DEBUG
+                .colorSchemeRemap()  // explorations branch: the COLOR SCHEME dropdown
+                #endif
 
             // Bubble - centered in screen
             VStack(spacing: 24) {
                 // Animated bubble with extra space for glow effects
                 // Classic styles animate unbound; the Siri-glass variant follows orbState / audioLevel
+                #if DEBUG
+                // Explorations branch: whichever orb the ORB dropdown picked
+                OrbExplorationView(exploration: orbExploration, state: effectiveOrbState, audioLevel: effectiveOrbLevel)
+                    .frame(width: 400, height: 400)  // Larger container to prevent glow clipping
+                    // Classic looks grow with my voice and rest while the partner talks (the Siri-style ones react on their own)
+                    .voicePulse(orbExploration.followsOrbState ? 0 : voiceActivity.myLevel, speechLike: voiceActivity.mySpeechLike)
+                #else
                 OrganicBubble(
                     style: selectedBubbleStyle,
                     useSiriGlass: useSiriGlass,
@@ -3069,6 +3088,7 @@ struct LiveTranslationScreen: View {
                 .frame(width: 400, height: 400)  // Larger container to prevent glow clipping
                 // Classic looks grow with my voice and rest while the partner talks (Siri glass reacts on its own)
                 .voicePulse(useSiriGlass ? 0 : voiceActivity.myLevel, speechLike: voiceActivity.mySpeechLike)
+                #endif
             }
 
             // Language Selector - 32px below dynamic island, then both sides of the conversation
@@ -3076,15 +3096,29 @@ struct LiveTranslationScreen: View {
             VStack(spacing: 0) {
                 languageSelectorView
                     .padding(.top, liveLayout.languagesTop)
+                #if DEBUG
+                // Explorations branch: the CONVERSATION dropdown's layout
+                if conversationExploration == .glassBubbles {
+                    ConversationChatView(turns: conversation.turns, isKorean: isKorean)
+                        .replacedByLiveDemoChat()  // the reel's recording: a scripted thread
+                } else {
+                    Spacer(minLength: 0)  // the caption layouts sit on the orb (ConversationCaptionLayer)
+                }
+                #else
                 ConversationChatView(turns: conversation.turns, isKorean: isKorean)
-                    #if DEBUG
-                    .replacedByLiveDemoChat()  // the reel's recording: a scripted thread
-                    #endif
+                #endif
             }
             // Newest bubble micGap above the mic button (micBottom up from the screen's bottom edge,
             // 80pt tall; ChatLayoutTuning); the chat's own bottom padding holds its shadow
             .padding(.bottom, liveLayout.micBottom + 80 + ChatLayoutTuning.shared.micGap - ConversationChatView.bottomShadowRoom)
             .ignoresSafeArea(edges: .bottom)
+
+            #if DEBUG
+            // Explorations branch: the caption layouts (stacked, side by side), centered on the orb
+            ConversationCaptionLayer(style: conversationExploration, turn: conversation.turns.last,
+                                     isKorean: isKorean, isMicMenuOpen: isMicMenuOpen)
+                .allowsHitTesting(false)
+            #endif
 
             // Instruction text - centered both vertically and horizontally
             // Only shows before first mic tap, never shows again after pause, and gives way to the
@@ -3187,18 +3221,11 @@ struct LiveTranslationScreen: View {
                 }
             }
 
-            // Debug overlay (bottom right)
+            // Debug overlay: the ladybug in the screen's bottom-right corner, its menu opening above it
             #if DEBUG
-            VStack {
-                Spacer()
-                HStack {
-                    Spacer()
-                    liveTranslationDebugOverlay
-                        .padding(.trailing, 16)
-                        .padding(.bottom, 100)
-                }
-            }
-            .hiddenWhileRecording()
+            liveTranslationDebugOverlay
+                .debugCornerPinned()
+                .hiddenWhileRecording()
 
             // Chat bubble radius, padding, gaps and spring (speech-bubble button, bottom left)
             ChatLayoutPanel()
@@ -3220,6 +3247,9 @@ struct LiveTranslationScreen: View {
         .onDisappear {
             reconnectTask?.cancel()
             disconnect()
+            #if DEBUG
+            voicedDemo.stop()
+            #endif
         }
         #if DEBUG
         // The reel's screen recording (-liveDemo -demoAutopilot): plays the take through this state
@@ -3502,7 +3532,54 @@ struct LiveTranslationScreen: View {
     #if DEBUG
     private var liveTranslationDebugOverlay: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            // Bug icon button (always visible)
+            // Expandable menu, opening above the ladybug (scrolls past DebugCorner.menuMaxHeight)
+            if showDebugMenu {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        // Explorations branch: the reel's conversation, voiced, to judge every version
+                        // in motion (stays first so it's always one tap away)
+                        VoicedDemoButton(demo: voicedDemo) {
+                            demoVoice = nil
+                            voicedDemo.play(into: $conversation, iSpeakKorean: isKorean)
+                        }
+
+                        Divider()
+                            .background(Color.white.opacity(0.2))
+
+                        // Explorations: every version that was tried, the shipped one starred
+                        ExplorationPicker(label: "ORB", selection: $orbExploration)
+                        ExplorationPicker(label: "CONVERSATION", selection: $conversationExploration)
+                        ExplorationPicker(label: "COLOR SCHEME", selection: ExplorationStore.shared.colorSchemeBinding)
+
+                        Divider()
+                            .background(Color.white.opacity(0.2))
+
+                        // Orb state: idle / listening / responding (the Siri-style orbs), one row
+                        orbStateDebugSection
+
+                        Divider()
+                            .background(Color.white.opacity(0.2))
+
+                        // Start over on the welcome screen
+                        restartDebugSection
+                    }
+                    .padding(12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: DebugCorner.menuMaxHeight)
+                .fixedSize(horizontal: true, vertical: true)  // hugs the explorations panel's width
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.black.opacity(0.75))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                        )
+                )
+                .transition(.scale(scale: 0.8, anchor: .bottomTrailing).combined(with: .opacity))
+            }
+
+            // Bug icon button (always visible, in the screen's bottom-right corner)
             Button(action: {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                     showDebugMenu.toggle()
@@ -3516,78 +3593,6 @@ struct LiveTranslationScreen: View {
                         Circle()
                             .fill(Color.black.opacity(0.6))
                     )
-            }
-
-            // Expandable menu (scrolls once it outgrows the safe area, so the ladybug stays put)
-            if showDebugMenu {
-                ScrollView(.vertical, showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        // Start over on the welcome screen
-                        restartDebugSection
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Chat text reveal style, and a scripted conversation to watch it
-                        // (kept near the top so "Play demo chat" shows without scrolling)
-                        ChatDebugSection(conversation: $conversation, isDemoPlaying: $isDemoPlaying,
-                                         iSpeakKorean: isKorean)
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Where the language row and the mic (with the menu cards) sit
-                        LiveLayoutDebugSection()
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Voice glow and the partner's edge light: preview and strength
-                        VoiceGlowDebugSection()
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Orb look: classic vs new Siri glass
-                        orbLookDebugSection
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Orb state: idle / listening / responding
-                        orbStateDebugSection
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Language toggle section
-                        languageDebugSection
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Bubble style section (classic looks only)
-                        bubbleStyleDebugSection
-
-                        Divider()
-                            .background(Color.white.opacity(0.2))
-
-                        // Audio simulation section
-                        audioSimulationDebugSection
-                    }
-                    .padding(12)
-                }
-                .frame(maxHeight: 440)
-                .fixedSize(horizontal: true, vertical: false)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.black.opacity(0.75))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                        )
-                )
-                .transition(.scale(scale: 0.8, anchor: .topTrailing).combined(with: .opacity))
             }
         }
     }
@@ -3611,46 +3616,18 @@ struct LiveTranslationScreen: View {
         }
     }
 
-    private var orbLookDebugSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("ORB LOOK")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.5))
-
-            Toggle(isOn: $useSiriGlass.animation(.easeInOut(duration: 0.35))) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .foregroundColor(useSiriGlass ? AppColors.gradientPeach : .white.opacity(0.7))
-                    Text(useSiriGlass ? "Siri Glass (new)" : "Classic")
-                        .font(.system(size: 12))
-                }
-            }
-            .toggleStyle(SwitchToggleStyle(tint: AppColors.gradientPeach))
-            .foregroundColor(.white)
-        }
-    }
-
     private var orbStateDebugSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("ORB STATE")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.5))
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 orbStateChip(nil, label: "Auto")
                 orbStateChip(.idle, label: "Idle")
-            }
-            HStack(spacing: 6) {
                 orbStateChip(.listening, label: "Listening")
                 orbStateChip(.responding, label: "Responding")
             }
-
-            Text("Now: \(effectiveOrbState.displayName)")
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundColor(.white.opacity(0.4))
-            Text("Idle = other person talking")
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundColor(.white.opacity(0.4))
         }
     }
 
@@ -3664,7 +3641,7 @@ struct LiveTranslationScreen: View {
             Text(label)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(isSelected ? AppColors.gradientPeach : .white)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .background(
                     RoundedRectangle(cornerRadius: 8)
@@ -3701,6 +3678,19 @@ struct LiveTranslationScreen: View {
         }
         if let raw = value(after: "-bubbleStyle"), let n = Int(raw), let style = BubbleStyle(rawValue: n) {
             selectedBubbleStyle = style
+            switch style {  // explorations branch: the ORB dropdown draws the orb
+            case .organic: orbExploration = .organic
+            case .glass: orbExploration = .glass
+            case .combination: orbExploration = .combination
+            case .flow: orbExploration = .flow
+            }
+        }
+        if args.contains("-debugMenuOpen") {
+            showDebugMenu = true   // screenshots of the debug panel
+        }
+        if args.contains("-voicedDemo") {
+            // The reel's conversation, voiced (explorations branch)
+            voicedDemo.play(into: $conversation, iSpeakKorean: isKorean)
         }
         if args.contains("-chatDemo") {
             // Scripted two-person conversation, to screenshot the chat without a partner phone
@@ -3765,46 +3755,6 @@ struct LiveTranslationScreen: View {
             Text("User selected: \(language.uppercased())")
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundColor(.white.opacity(0.4))
-        }
-    }
-
-    private var bubbleStyleDebugSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("BUBBLE STYLE")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.5))
-
-            ForEach(BubbleStyle.allCases, id: \.rawValue) { style in
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        selectedBubbleStyle = style
-                    }
-                }) {
-                    HStack(spacing: 8) {
-                        Text("\(style.rawValue)")
-                            .font(.system(size: 14, weight: .bold, design: .monospaced))
-                            .frame(width: 20)
-
-                        Text(style.displayName)
-                            .font(.system(size: 12, weight: .medium))
-
-                        Spacer()
-
-                        if selectedBubbleStyle == style {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 10, weight: .bold))
-                        }
-                    }
-                    .foregroundColor(selectedBubbleStyle == style ? AppColors.gradientPeach : .white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(selectedBubbleStyle == style ? Color.white.opacity(0.15) : Color.clear)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
         }
     }
 
@@ -4212,6 +4162,7 @@ struct PairingScreenKorean: View {
             }
         }
         .padding()
+        .debugMenuScrollable()  // past DebugCorner.menuMaxHeight the controls scroll inside the card
         .background(Color.black.opacity(0.7))
         .cornerRadius(12)
     }
@@ -4545,29 +4496,26 @@ struct ManualPairingScreenKorean: View {
             // DEBUG: Collapsible controls
             #if DEBUG
             if !showPartnerJoinView {
-                VStack {
-                    Spacer()
-                    if debugCollapsed {
-                        // Collapsed state - just a small toggle button
-                        HStack {
-                            Spacer()
-                            Button(action: { debugCollapsed = false }) {
-                                Image(systemName: "ladybug.fill")
-                                    .font(.system(size: 16))
-                                    .foregroundColor(.white)
-                                    .frame(width: 36, height: 36)
-                                    .background(
-                                        Circle()
-                                            .fill(Color.orange.opacity(0.8))
-                                    )
-                            }
-                            .padding(.trailing, 20)
-                        }
-                    } else {
+                if debugCollapsed {
+                    // Collapsed state - just a small toggle button, in the screen's bottom-right corner
+                    Button(action: { debugCollapsed = false }) {
+                        Image(systemName: "ladybug.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(.white)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                Circle()
+                                    .fill(Color.orange.opacity(0.8))
+                            )
+                    }
+                    .debugCornerPinned()
+                } else {
+                    VStack {
+                        Spacer()
                         debugControlsPanelManualKorean
                             .padding(.horizontal, 20)
+                        Spacer().frame(height: 40)
                     }
-                    Spacer().frame(height: 40)
                 }
             }
 
@@ -4698,7 +4646,7 @@ struct ManualPairingScreenKorean: View {
                     Text(sharedCodeManager.generatedRoomCode)
                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                         .foregroundColor(.orange)
-                    Text("(\(sharedCodeManager.generatorLanguage.uppercased()))")
+                    Text(sharedCodeManager.generatorLanguage.uppercased())
                         .font(.system(size: 10, weight: .medium))
                         .foregroundColor(.secondary)
                     Spacer()
@@ -4731,6 +4679,7 @@ struct ManualPairingScreenKorean: View {
             .buttonStyle(PlainButtonStyle())
         }
         .padding(16)
+        .debugMenuScrollable()  // past DebugCorner.menuMaxHeight the controls scroll inside the card
         .glassEffect(.regular, in: .rect(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)

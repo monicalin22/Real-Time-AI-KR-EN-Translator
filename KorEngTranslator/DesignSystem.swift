@@ -191,6 +191,21 @@ struct AppTypography {
 // MARK: - Colors
 
 struct AppColors {
+    #if DEBUG
+    // Explorations branch: the COLOR SCHEME dropdown recolors the page, its text and its cards
+    // (ExplorationStore is observable, so every view reading these redraws on a change)
+    private static var scheme: ColorSchemeExploration { ExplorationStore.shared.colorScheme }
+
+    // Text
+    static var primaryText: Color { scheme.isDark ? Color(hex: "F5F2EE") : Color(hex: "1A1814") }
+    static var secondaryText: Color { scheme.isDark ? Color(hex: "F5F2EE").opacity(0.7) : Color(hex: "1A1814").opacity(0.7) }
+
+    // Backgrounds
+    static var cardFill: Color { scheme.isDark ? Color(hex: "1E1B19") : Color(hex: "FEFEFE") }
+    static var secondaryCardFill: Color { scheme.isDark ? Color(hex: "1E1B19").opacity(0.8) : Color(hex: "FEFEFE").opacity(0.8) }
+    static var languageDisplayBox: Color { scheme.isDark ? Color(hex: "3A3633").opacity(0.65) : Color(hex: "FEFEFE").opacity(0.65) }
+    static var background: Color { scheme.background }
+    #else
     // Text
     static let primaryText = Color(hex: "1A1814")
     static let secondaryText = Color(hex: "1A1814").opacity(0.7)
@@ -200,6 +215,7 @@ struct AppColors {
     static let secondaryCardFill = Color(hex: "FEFEFE").opacity(0.8)
     static let languageDisplayBox = Color(hex: "FEFEFE").opacity(0.65)
     static let background = Color(hex: "F2E6DA")
+    #endif
 
     // Icons
     static let primaryIcon = Color(hex: "121212")

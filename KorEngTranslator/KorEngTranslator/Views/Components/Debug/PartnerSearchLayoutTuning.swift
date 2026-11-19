@@ -78,17 +78,15 @@ struct PartnerSearchLayoutPanel: View {
     }
 }
 
-/// A setup screen's Debug Controls card that folds away: "Hide" above its top-right corner tucks it
-/// into a ladybug button (bottom right, left of the layout panel's button), and the ladybug brings
-/// it back. Remembered across launches; the tester build starts folded.
+/// A setup screen's Debug Controls card that folds away. It starts folded into a ladybug in the
+/// screen's bottom-right corner (DebugCorner); the ladybug opens it, and "Hide" above its top-right
+/// corner tucks it away again.
 struct CollapsibleDebugControls<Panel: View>: View {
-    @AppStorage("debugControlsHidden") private var isHidden = RecordingDemo.isTesterBuild
+    @State private var isHidden = true
     @ViewBuilder let panel: () -> Panel
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            Spacer(minLength: 0)
-                .frame(maxWidth: .infinity)  // full width, so the folded ladybug sits at the right
+        ZStack {
             if isHidden {
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { isHidden = false }
@@ -100,28 +98,29 @@ struct CollapsibleDebugControls<Panel: View>: View {
                         .background(Circle().fill(Color.black.opacity(0.6)))
                 }
                 .accessibilityLabel("Show debug controls")
-                // Left of the layout panel's toggle (16pt in, 44pt wide), on the same line; in the
-                // corner in the tester build, which has no layout panel
-                .padding(.trailing, RecordingDemo.isTesterBuild ? 16 : 16 + 44 + 8)
-                .padding(.bottom, 8)
-                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                .debugCornerPinned()
+                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottomTrailing)))
             } else {
-                Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { isHidden = true }
-                } label: {
-                    Label("Hide", systemImage: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12)
-                        .frame(height: 28)
-                        .background(Capsule().fill(Color.black.opacity(0.6)))
+                VStack(alignment: .trailing, spacing: 8) {
+                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity)
+                    Button {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { isHidden = true }
+                    } label: {
+                        Label("Hide", systemImage: "chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .frame(height: 28)
+                            .background(Capsule().fill(Color.black.opacity(0.6)))
+                    }
+                    .padding(.trailing, DebugCorner.inset)
+                    panel()
+                        .padding(.horizontal, DebugCorner.inset)
+                        // Clear of the layout panel's toggle in the bottom-right corner
+                        .padding(.bottom, 60)
                 }
-                .padding(.trailing, 20)
-                panel()
-                    .padding(.horizontal, 20)
-                    // Clear of the layout panel's toggle in the bottom-right corner
-                    .padding(.bottom, 60)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .hiddenWhileRecording()

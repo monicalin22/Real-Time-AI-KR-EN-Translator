@@ -306,10 +306,11 @@ extension View {
         }
     }
 
-    /// The layout tuners (LayoutTunerPanel): gone while recording, and in the tester build
+    /// The layout tuners (LayoutTunerPanel): gone while recording, in the tester build, and on the
+    /// explorations branch (its debug panels hold only the explorations)
     @ViewBuilder
     func hiddenAsLayoutTuner() -> some View {
-        if RecordingDemo.hidesDebugUI || RecordingDemo.isTesterBuild {
+        if RecordingDemo.hidesDebugUI || RecordingDemo.isTesterBuild || Explorations.hidesLayoutTuners {
             EmptyView()
         } else {
             self

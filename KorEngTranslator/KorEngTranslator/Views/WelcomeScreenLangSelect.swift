@@ -388,7 +388,10 @@ struct WelcomeScreenLangSelect: View {
 
                     #if DEBUG
                     // Layout panel: try the text position, gaps, card height and corner radius
+                    // (hidden on the explorations branch)
                     HomeLayoutDebugPanel()
+                    // Explorations branch: the ladybug opens the COLOR SCHEME dropdown
+                    HomeExplorationsPanel()
                     #endif
                 }
                 .onboardingPush(from: pushEdge)
@@ -652,6 +655,23 @@ struct LanguageCard: View {
     /// Corner radius (today's 8pt; tunable from the home screen's Debug layout panel)
     private var radius: CGFloat { HomeLayoutTuning.shared.cardRadius }
 
+    /// The card's glass: white, or dark glass in a dark color scheme (explorations branch, Night)
+    private var cardGlass: Color {
+        #if DEBUG
+        return ExplorationStore.shared.colorScheme.isDark ? Color(hex: "1C1917") : .white
+        #else
+        return .white
+        #endif
+    }
+
+    /// The card's text: near-black, or light on dark glass (explorations branch, Night)
+    private var cardInk: Color {
+        #if DEBUG
+        if ExplorationStore.shared.colorScheme.isDark { return Color(hex: "F5F2EE") }
+        #endif
+        return Color(red: 0.07, green: 0.07, blue: 0.07)
+    }
+
     private func triggerHaptic() {
         let impactFeedback = UIImpactFeedbackGenerator(style: .light)
         impactFeedback.impactOccurred()
@@ -669,9 +689,9 @@ struct LanguageCard: View {
                         .fill(
                             LinearGradient(
                                 gradient: Gradient(colors: [
-                                    Color.white.opacity(isSelected ? 1.0 : 0.9),
-                                    Color.white.opacity(isSelected ? 0.85 : 0.7),
-                                    Color.white.opacity(isSelected ? 0.6 : 0.4)
+                                    cardGlass.opacity(isSelected ? 1.0 : 0.9),
+                                    cardGlass.opacity(isSelected ? 0.85 : 0.7),
+                                    cardGlass.opacity(isSelected ? 0.6 : 0.4)
                                 ]),
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -744,14 +764,14 @@ struct LanguageCard: View {
                     Text(language.displayName)
                         .font(AppTypography.cardName)
                         .tracking(0.48)
-                        .foregroundColor(Color(red: 0.07, green: 0.07, blue: 0.07))
+                        .foregroundColor(cardInk)
                         .padding(.bottom, 6)
 
                     // Abbreviation
                     Text(language.abbreviation)
                         .font(AppTypography.cardCaption)
                         .tracking(0.33)
-                        .foregroundColor(Color(red: 0.07, green: 0.07, blue: 0.07).opacity(0.7))
+                        .foregroundColor(cardInk.opacity(0.7))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.top, 16)

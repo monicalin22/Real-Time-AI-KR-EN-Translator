@@ -116,6 +116,9 @@ struct GradientOrb: View {
             AtmosphereGradientOrb()
         } else {
             ClassicGradientOrb()
+                #if DEBUG
+                .colorSchemeRemap()  // explorations branch: the COLOR SCHEME dropdown
+                #endif
         }
     }
 }
@@ -154,6 +157,9 @@ struct AtmosphereGradientOrb: View {
             .colorEffect(
                 ShaderLibrary.colorGrain(.float(Float(t)), .float(Float(GradientAtmosphere.colorGrain)))
             )
+            #if DEBUG
+            .colorSchemeRemap()  // explorations branch: the COLOR SCHEME dropdown
+            #endif
             .saturation(saturation)
         }
     }
